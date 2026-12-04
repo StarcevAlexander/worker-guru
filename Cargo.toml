@@ -1,6 +1,6 @@
 [package]
 name = "worker-guru"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 description = "Go errgroup-style bounded worker pool for Rust - fixed worker threads with task queue, panic isolation, graceful shutdown, ordered results and scoped borrowing"
 license = "MIT OR Apache-2.0"

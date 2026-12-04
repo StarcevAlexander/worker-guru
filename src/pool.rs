@@ -15,6 +15,7 @@ struct SharedState {
     shutting_down: Mutex<bool>,
 }
 
+/// A fixed-size pool of worker threads draining a shared job queue.
 pub struct WorkerPool {
     workers: Vec<std::thread::JoinHandle<()>>,
     sender: Option<mpsc::Sender<Message>>,
@@ -23,11 +24,14 @@ pub struct WorkerPool {
 }
 
 #[derive(Debug)]
+/// A job panicked while executing; carries the panic message.
 pub struct WorkerPanicked {
+    /// The id of the worker that ran the panicking job.
     pub worker_id: usize,
 }
 
 impl WorkerPool {
+    /// Spawns `size` worker threads.
     pub fn with_workers(size: usize) -> Self {
         let size = size.max(1);
         let (sender, receiver) = mpsc::channel::<Message>();
@@ -75,22 +79,27 @@ impl WorkerPool {
         }
     }
 
+    /// The number of worker threads.
     pub fn size(&self) -> usize {
         self.size
     }
 
+    /// Jobs accepted but not yet finished.
     pub fn queued(&self) -> usize {
         self.shared.queued.load(Ordering::SeqCst)
     }
 
+    /// Jobs finished successfully.
     pub fn completed(&self) -> usize {
         self.shared.completed.load(Ordering::SeqCst)
     }
 
+    /// Jobs that panicked.
     pub fn failed(&self) -> usize {
         self.shared.failed.load(Ordering::SeqCst)
     }
 
+    /// Whether the queue is closed to new jobs.
     pub fn is_shutting_down(&self) -> bool {
         *self
             .shared
@@ -99,6 +108,7 @@ impl WorkerPool {
             .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
+    /// Submits a job; fails after `close` was called.
     pub fn execute<F>(&self, job: F) -> Result<(), PoolClosed>
     where
         F: FnOnce() + Send + 'static,
@@ -116,6 +126,7 @@ impl WorkerPool {
         }
     }
 
+    /// Closes the queue and joins all workers.
     pub fn wait(&mut self) {
         if let Ok(mut guard) = self.shared.shutting_down.lock() {
             *guard = true;
@@ -131,6 +142,7 @@ impl WorkerPool {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// Submitting after close.
 pub struct PoolClosed;
 
 impl std::fmt::Display for PoolClosed {
@@ -141,28 +153,34 @@ impl std::fmt::Display for PoolClosed {
 
 impl std::error::Error for PoolClosed {}
 
+/// Results indexed by job order; panicking jobs leave `None` slots.
 pub struct OrderedResults<T> {
     results: Vec<Option<T>>,
 }
 
 impl<T> OrderedResults<T> {
+    /// Number of jobs the collection covers.
     pub fn len(&self) -> usize {
         self.results.len()
     }
 
+    /// Whether there were no jobs.
     pub fn is_empty(&self) -> bool {
         self.results.is_empty()
     }
 
+    /// The result of the job at `index`, if it did not panic.
     pub fn get(&self, index: usize) -> Option<&T> {
         self.results.get(index).and_then(|slot| slot.as_ref())
     }
 
+    /// Consumes into ordered slots with `None` for panicked jobs.
     pub fn into_vec(self) -> Vec<Option<T>> {
         self.results
     }
 }
 
+/// Maps `items` over the pool, preserving input order in the results.
 pub fn map_ordered<I, F, T>(items: I, workers: usize, job: F) -> OrderedResults<T>
 where
     I: IntoIterator,
